@@ -7,7 +7,7 @@ import org.gradle.work.FileChange;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.Optional;
@@ -61,7 +61,7 @@ public class IncGenData {
       assert (file.isFile());
       reportExists = true;
 
-      try (Stream<String> lines = Files.lines(file.toPath(), Charset.defaultCharset())) {
+      try (Stream<String> lines = Files.lines(file.toPath(), StandardCharsets.UTF_8)) {
 
         lines.forEach(line -> {
 
@@ -144,7 +144,7 @@ public class IncGenData {
       Optional<FileChange> change = inputChanges
           .filter(this::isRelevantChange)
           .findAny();
-      if(change.isPresent()){
+      if (change.isPresent()) {
         Log.info("Not UP-TO-DATE! Changed: " + change.get().getChangeType()
                 + " on " + change.get().getFile().getAbsolutePath(),
             this.getClass().getName());;
