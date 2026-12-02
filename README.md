@@ -19,7 +19,7 @@ SE Commons comprises the following components:
   with the SE code style.
 * **se-commons-catalog**
   * a gradle catalog for easy dependency access to all SE libraries and plugins
-* **se-commons-mcp**
+* **[se-commons-mcp](se-commons-mcp/README.md)**
   * helper for adding MCP support to MontiCore language tools.  
 
 ## Licenses
