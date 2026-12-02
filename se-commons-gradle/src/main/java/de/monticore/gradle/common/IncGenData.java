@@ -70,6 +70,9 @@ public class IncGenData {
           checkAndAddToSet("gen:", existenceCheckedFiles, line);
 
           checkAndAddToSet("input:", readFiles, line);
+
+          // Legacy: remove in future versions
+          checkAndAddToSet("mc4:", readFiles, line);
         });
       } catch (Exception e) {
         Log.error("0xDF60E: Error parsing report from previous run. Incremental check not working. \n" +
@@ -95,11 +98,11 @@ public class IncGenData {
     Matcher matcher = CHECKSUM_SUFFIX.matcher(lineWithoutPrefix);
     String path = lineWithoutPrefix;
     if (matcher.find()) {
-      if (!prefix.equals("input:")) {
+      if (!prefix.equals("input:") && !prefix.equals("mc4:")) {
         Log.debug("Unexpected checksum suffix for line: " + line, this.getClass().getName());
       }
       path = lineWithoutPrefix.substring(0, matcher.start());
-    } else if (prefix.equals("input:")) {
+    } else if (prefix.equals("input:") || prefix.equals("mc4:")) {
       Log.debug("Missing checksum suffix for line: " + line, this.getClass().getName());
     }
     try {
