@@ -10,10 +10,10 @@ import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.util.Collection;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -22,43 +22,30 @@ import java.util.stream.Stream;
  * <p>
  * Lines of the report have the following form:
  * <ul>
- *   <li>{@code <ext>:<path> <checksum>} - a (model) file read during generation, e.g. {@code mc4:} or {@code mtr:}</li>
+ *   <li>{@code input:<path> <checksum>} - a (model) file read during generation</li>
  *   <li>{@code hwc:<path>} - a hand-written file which existed</li>
  *   <li>{@code gen:<path>} - a hand-written file which did not exist</li>
  *   <li>{@code out:<path>} - a generated file</li>
  * </ul>
  */
 public class IncGenData {
-  /**
-   * The file extensions (= line prefixes in the report) of read model files,
-   * whose content changes cause a re-generation:
-   * MontiCore grammars (mc4) and transformation rules (mtr)
-   */
-  public static final Set<String> DEFAULT_MODEL_FILE_EXTENSIONS = Set.of("mc4", "mtr");
 
   /**
    * Suffix appended by the IncGenGradleReporter to read files: a md5 checksum,
    * or a placeholder for missing files / failed generations
    */
   protected static final Pattern CHECKSUM_SUFFIX =
-      Pattern.compile(" ([0-9a-fA-F]{32}|not found|error during generation)?$");
+      Pattern.compile(" ([0-9a-fA-F]{32}|not found|error during generation)$");
 
   protected Set<File> generatedFiles = new TreeSet<>();
   protected Set<File> readFiles = new TreeSet<>();
   protected Set<File> existenceCheckedFiles = new TreeSet<>();
   protected File basePath;
-  protected final Set<String> modelFileExtensions;
 
   protected boolean reportExists;
 
   public IncGenData() {
     reportExists = false;
-    modelFileExtensions = DEFAULT_MODEL_FILE_EXTENSIONS;
-  }
-
-  // Parse from file
-  public IncGenData(File file, File basePath) {
-    this(file, basePath, DEFAULT_MODEL_FILE_EXTENSIONS);
   }
 
   /**
@@ -66,11 +53,9 @@ public class IncGenData {
    *
    * @param file                the IncGenGradleCheck.txt report
    * @param basePath            the base path against which the paths of the report are resolved
-   * @param modelFileExtensions the line prefixes (without colon) of read (model) files, e.g. "mc4" or "mtr"
    */
-  public IncGenData(File file, File basePath, Collection<String> modelFileExtensions) {
+  public IncGenData(File file, File basePath) {
     this.basePath = basePath;
-    this.modelFileExtensions = Set.copyOf(modelFileExtensions);
 
     if (file.exists()) {
       assert (file.isFile());
@@ -84,12 +69,10 @@ public class IncGenData {
           checkAndAddToSet("hwc:", existenceCheckedFiles, line);
           checkAndAddToSet("gen:", existenceCheckedFiles, line);
 
-          for (String ext : this.modelFileExtensions) {
-            checkAndAddToSet(ext + ":", readFiles, line);
-          }
+          checkAndAddToSet("input:", readFiles, line);
         });
       } catch (Exception e) {
-        Log.error("0xdf60e Error parsing report from previous run. Incremental check not working. \n" +
+        Log.error("0xDF60E: Error parsing report from previous run. Incremental check not working. \n" +
             e.getMessage());
         reportExists = false;
       }
@@ -103,14 +86,27 @@ public class IncGenData {
    * Adds the file of a line of the form {@code <prefix><path>[ <checksum>]} to the given store,
    * if the line starts with the prefix
    */
-  protected void checkAndAddToSet(String prefix, Set<File> store, String line) throws RuntimeException {
-    if (line.startsWith(prefix)) {
-      String path = CHECKSUM_SUFFIX.matcher(line.substring(prefix.length())).replaceFirst("");
-      try {
-        store.add(Paths.get(this.basePath.getAbsolutePath(), path).toFile().getCanonicalFile());
-      } catch (IOException e) {
-        throw new RuntimeException(e);
+  protected void checkAndAddToSet(String prefix, Set<File> store, String line)
+      throws RuntimeException {
+    if (!line.startsWith(prefix)) {
+      return;
+    }
+    String lineWithoutPrefix = line.substring(prefix.length());
+    Matcher matcher = CHECKSUM_SUFFIX.matcher(lineWithoutPrefix);
+    String path = lineWithoutPrefix;
+    if (matcher.find()) {
+      if (!prefix.equals("input:")) {
+        Log.debug("Unexpected checksum suffix for line: " + line, this.getClass().getName());
       }
+      path = lineWithoutPrefix.substring(0, matcher.start());
+    } else if (prefix.equals("input:")) {
+      Log.debug("Missing checksum suffix for line: " + line, this.getClass().getName());
+    }
+    try {
+      store.add(Paths.get(this.basePath.getAbsolutePath(), path).toFile().getCanonicalFile());
+    }
+    catch (IOException e) {
+      throw new RuntimeException(e);
     }
   }
 
