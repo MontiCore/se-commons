@@ -41,6 +41,21 @@ public class SchemaUtil {
         return p;
     }
 
+
+    public static JsonObject booleanProperty(String description) {
+        JsonObject p = new JsonObject();
+        p.addProperty("type", "boolean");
+        p.addProperty("description", description);
+        return p;
+    }
+
+    public static JsonObject integerProperty(String description) {
+        JsonObject p = new JsonObject();
+        p.addProperty("type", "integer");
+        p.addProperty("description", description);
+        return p;
+    }
+
     /**
      * @return the string argument {@code name}, or null if absent
      */
@@ -64,6 +79,34 @@ public class SchemaUtil {
             throw new ToolHandler.InvalidParamsException("Missing required argument '" + name + "'");
         }
         return s;
+    }
+
+    /**
+     * @return the string argument {@code name}, or {@code def} if absent
+     */
+    public static boolean optionalBoolean(JsonObject arguments, String name, boolean def) {
+        JsonElement e = arguments.get(name);
+        if (e == null || e.isJsonNull()) {
+            return def;
+        }
+        if (!e.isJsonPrimitive() || !e.getAsJsonPrimitive().isBoolean()) {
+            throw new ToolHandler.InvalidParamsException("Argument '" + name + "' must be a boolean");
+        }
+        return e.getAsBoolean();
+    }
+
+    /**
+     * @return the integer argument {@code name}, or {@code def} if absent
+     */
+    public static int optionalInteger(JsonObject arguments, String name, int def) {
+        JsonElement e = arguments.get(name);
+        if (e == null || e.isJsonNull()) {
+            return def;
+        }
+        if (!e.isJsonPrimitive() || !e.getAsJsonPrimitive().isNumber()) {
+            throw new ToolHandler.InvalidParamsException("Argument '" + name + "' must be an integer");
+        }
+        return e.getAsNumber().intValue();
     }
 
 
