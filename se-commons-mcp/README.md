@@ -20,13 +20,8 @@ Then add a `--mcp` option to the CLI.
 public void doRun(CommandLine cmd) {
     if (cmd.hasOption("mcp")) {
         // serve the tool's functionality via MCP (blocks until shutdown)
-        try {
-            new MyDSLToolMcpServer(this).serve(cmd.getOptionValue("mcp"));
-        } catch (IOException | IllegalArgumentException e) {
-            Log.error("0xA1014 Could not start the MCP server: " + e.getMessage());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
+        // without a specific [host:]port argument, a free port is used
+        new MyDSLToolMcpServer(this).serveCLI(cmd.getOptionValue("mcp", "0"));
         return;
     }
     // handle i/etc
@@ -35,9 +30,10 @@ public void doRun(CommandLine cmd) {
 @Override
 public Options addAdditionalOptions(Options options) {
     // other options ...
-    options.addOption(Option.builder().longOpt("mcp").hasArg().argName("[host:]port").desc(
+    options.addOption(Option.builder().longOpt("mcp").optionalArg(true).argName("[[host:]port]").desc(
             "Starts an MCP server (Streamable HTTP) at http://[host:]port/mcp. "
-                    + "Without a host, it binds to the loopback interface(localhost)").get());
+                    + "Without a host, it binds to the loopback interface(localhost)."
+                    + "Without a port, it binds to a free port assigned by the OS.").get());
     return options;
 }
 ```

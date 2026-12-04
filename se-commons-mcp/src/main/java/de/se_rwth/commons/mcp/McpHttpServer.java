@@ -10,6 +10,9 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import de.se_rwth.commons.logging.Finding;
+import de.se_rwth.commons.logging.Log;
+import de.se_rwth.commons.logging.MCFatalError;
 
 import javax.annotation.Nullable;
 import java.io.IOException;
@@ -24,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.stream.Collectors;
 
 /**
  * A minimal, dependency-light Model Context Protocol (MCP) server using the
@@ -132,6 +136,22 @@ public abstract class McpHttpServer {
         Runtime.getRuntime().addShutdownHook(new Thread(this::stop));
         System.out.println("MCP server '" + getServerName() + "' listening on " + getUrl());
         stopped.await();
+    }
+
+    /**
+     * Starts the server and blocks until {@link #stop()} is called,
+     * the JVM shuts down, or the current thread is interrupted.
+     * Redirects all errors to the Log.
+     */
+    public void serveCLI(String address) {
+        try {
+            this.serve(address);
+        } catch (IOException | IllegalArgumentException e) {
+            Log.error("0xA1110 Could not start the MCP server: " + e.getMessage(), e);
+        } catch (InterruptedException e) {
+            // Pass interrupts along
+            Thread.currentThread().interrupt();
+        }
     }
 
     public void stop() {
@@ -358,6 +378,17 @@ public abstract class McpHttpServer {
         response.add("id", id == null ? com.google.gson.JsonNull.INSTANCE : id);
         response.add("error", error);
         return response;
+    }
+
+    protected static boolean hasErrors() {
+        return Log.getFindings().stream().anyMatch(Finding::isError);
+    }
+
+    protected void setErrorHook() {
+        Log.setErrorHook(() -> {
+            throw new MCFatalError(
+                    Log.getFindings().stream().map(Finding::buildMsg).collect(Collectors.joining("\n")));
+        });
     }
 
     /**
