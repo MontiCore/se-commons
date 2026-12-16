@@ -290,10 +290,10 @@ public abstract class CachedQueueService
         stats.track(CachedIsolationStats.EventKind.CLEANUP, data.getUUID(), maximumLoadersFromConfig, this.internalRunners);
         logger.debug("   - close ");
         cleanupGradleInternals(data.getClassLoader());
-        if (data.getClassLoader() instanceof Closeable) {
+        if (data.getClassLoader() instanceof Closeable closeableCL) {
           // Close closeable classloaders
           try {
-            ((Closeable) data.getClassLoader()).close();
+            closeableCL.close();
           } catch (IOException ignored) {
           }
         }
@@ -360,7 +360,7 @@ public abstract class CachedQueueService
     Iterator<?> it = valuesForThisSession.keySet().iterator();
     while (it.hasNext()) {
       Object e = it.next();
-      if (e instanceof Class && ((Class<?>) e).getClassLoader() == loader) {
+      if (e instanceof Class<?> cl && cl.getClassLoader() == loader) {
         it.remove();
       }
     }
@@ -533,8 +533,8 @@ public abstract class CachedQueueService
     }
     try {
       Object property = wqpInterface.getMethod(getter).invoke(parameters);
-      if (property instanceof Provider) {
-        return Optional.ofNullable(((Provider<?>) property).getOrNull()).map(Object::toString);
+      if (property instanceof Provider<?> providerProp) {
+        return Optional.ofNullable(providerProp.getOrNull()).map(Object::toString);
       }
     } catch (ReflectiveOperationException | RuntimeException e) {
       logger.debug("Unable to read {} of the work parameters {}", getter, parameters.getClass(), e);
@@ -699,11 +699,12 @@ public abstract class CachedQueueService
    */
   protected synchronized PrintStreamThreadProxy getOrReplaceErr() {
     synchronized (System.err) { // make sure we lock onto System.err too
-      if (System.err instanceof PrintStreamThreadProxy) {
-        return (PrintStreamThreadProxy) System.err;
+      if (System.err instanceof PrintStreamThreadProxy already) {
+        return already;
       }
-      System.setErr(new PrintStreamThreadProxy(System.err));
-      return (PrintStreamThreadProxy) System.err;
+      PrintStreamThreadProxy newProxy = new PrintStreamThreadProxy(System.err);
+      System.setErr(newProxy);
+      return newProxy;
     }
   }
 
@@ -714,11 +715,12 @@ public abstract class CachedQueueService
    */
   protected synchronized PrintStreamThreadProxy getOrReplaceOut() {
     synchronized (System.out) { // make sure we lock onto System.out too
-      if (System.out instanceof PrintStreamThreadProxy) {
-        return (PrintStreamThreadProxy) System.out;
+      if (System.out instanceof PrintStreamThreadProxy already) {
+        return already;
       }
-      System.setOut(new PrintStreamThreadProxy(System.out));
-      return (PrintStreamThreadProxy) System.out;
+      PrintStreamThreadProxy newProxy = new PrintStreamThreadProxy(System.out);
+      System.setOut(newProxy);
+      return newProxy;
     }
   }
 
