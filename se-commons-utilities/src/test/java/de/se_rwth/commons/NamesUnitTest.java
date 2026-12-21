@@ -145,7 +145,19 @@ public class NamesUnitTest {
     assertThat(
         Names.getQualifier(""),
         is(""));
-    
+
+    assertThat(
+        Names.getQualifier("....."),
+        is(""));
+
+    assertThat(
+        Names.getQualifier("a..b. .c.Blubb"),
+        is("a.b.c"));
+
+    assertThat(
+        Names.getQualifier(" a.b c.Blubb"),
+        is(" a.b c"));
+
   }
   
   @Test
