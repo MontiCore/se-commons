@@ -1,8 +1,6 @@
 /* (c) https://github.com/MontiCore/monticore */
 package de.se_rwth.commons;
 
-import com.google.common.base.Predicate;
-import com.google.common.collect.FluentIterable;
 import com.google.common.collect.Iterables;
 
 import java.io.File;
@@ -151,25 +149,50 @@ public final class Names {
     
     checkNotNull(qualifiedName);
     
-    FluentIterable<String> parts = FluentIterable.from(
-        Splitters.DOT.split(qualifiedName));
-    if (parts.last().isPresent()) {
-      // remove name
-      if (!parts.last().get().equals(".")) {
-        parts = parts.limit(parts.size() - 1);
-      }
+    // remove name
+    int end = qualifiedName.lastIndexOf('.');
+    if (end < 0) {
+      return "";
     }
+    String qualifier = qualifiedName.substring(0, end);
     
     // ignore empty path-names, e.g. "....." is interpreted as "."
     // TODO actually this should be an IllegalArgumentException?!
-    parts = parts.filter(new Predicate<String>() {
-      @Override
-      public boolean apply(String input) {
-        return !input.trim().isEmpty();
+    // Resolving calls this for each scope, so it avoids splitting the usual names without empty path-names.
+    for (int start = 0; start <= qualifier.length(); ) {
+      int dot = qualifier.indexOf('.', start);
+      if (dot < 0) {
+        dot = qualifier.length();
       }
-    });
-    
-    return Joiners.DOT.join(parts);
+      if (isBlank(qualifier, start, dot)) {
+        return joinNonBlankParts(qualifier);
+      }
+      start = dot + 1;
+    }
+    return qualifier;
+  }
+  
+  private static boolean isBlank(String s, int start, int end) {
+    // as String.trim
+    for (int i = start; i < end; i++) {
+      if (s.charAt(i) > ' ') {
+        return false;
+      }
+    }
+    return true;
+  }
+  
+  private static String joinNonBlankParts(String qualifier) {
+    StringBuilder joined = new StringBuilder();
+    for (String part : Splitters.DOT.split(qualifier)) {
+      if (!part.trim().isEmpty()) {
+        if (joined.length() > 0) {
+          joined.append('.');
+        }
+        joined.append(part);
+      }
+    }
+    return joined.toString();
   }
   
   /**
@@ -180,10 +203,7 @@ public final class Names {
     
     checkNotNull(qualifiedName);
     
-    FluentIterable<String> parts = FluentIterable.from(
-        Splitters.DOT.split(qualifiedName));
-    
-    return parts.last().get();
+    return qualifiedName.substring(qualifiedName.lastIndexOf('.') + 1);
   }
   
   /**
