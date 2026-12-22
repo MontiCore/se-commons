@@ -242,6 +242,7 @@ public abstract class CachedQueueService
       throw new IllegalStateException("Unable to create an isolated classloader based on " + parent
           + ": Not an URLClassLoader");
     }
+    warnIfNotShareable(parent, predicate);
     IsolationData data = new IsolationData();
     data.parentClassLoader = parent;
     data.classLoader = getClassLoader((URLClassLoader) parent, supplier);
@@ -252,6 +253,30 @@ public abstract class CachedQueueService
     logger.debug("Creating new loader " + data.getUUID());
     setupTimer();
     return data;
+  }
+
+  /**
+   * Whether the hint of {@link #warnIfNotShareable} was already logged.
+   * As this service is shared between all plugin classloaders, it is logged at most once per build.
+   */
+  protected boolean notShareableWarningLogged = false;
+
+  /**
+   * Hints at the additional costs, in case an isolated classloader with the same classpath exists,
+   * but is based on a different parent (i.e., the plugin is loaded by multiple classloaders).
+   */
+  protected synchronized void warnIfNotShareable(ClassLoader parent, Predicate<FileCollection> predicate) {
+    if (notShareableWarningLogged || this.internalRunners.stream()
+            .filter(x -> x.getParentClassLoader() != parent)
+            .noneMatch(x -> predicate.test(x.getExtraData()))) {
+      return;
+    }
+    notShareableWarningLogged = true;
+    logger.warn("A se-commons plugin is loaded by multiple classloaders, "
+        + "so isolated environments cannot be shared between these projects.\n"
+        + "This costs additional time and memory. \n"
+        + "Please add the (possibly MontiCore Generator) plugin to your root project (possibly with apply false). \n"
+        + "More details: https://monticore.github.io/monticore/docs/Gradle/#root-warning");
   }
 
   protected synchronized void setupTimer() {
@@ -381,8 +406,8 @@ public abstract class CachedQueueService
 
   /**
    * The isolated classloader for a work action is based on the classloader of the work action class:
-   * The plugin providing the work action might have been loaded by a different classloader than
-   * this service (e.g., when different plugins are applied to different subprojects).
+   * The context classloader is the one of the code submitting the work (e.g., a build script's
+   * {@code doLast}), which does not necessarily contain the work action.
    *
    * @return the classloader to base the isolated classloader for the given work action on
    */
@@ -727,7 +752,9 @@ public abstract class CachedQueueService
   /**
    * Redirect a print stream into a prefix stream.
    * ThreadLocalPrintStream is used to support multiple threads
+   * @deprecated remove after 7.10.0
    */
+  @Deprecated
   protected void redirectStream(PrintStreamThreadProxy ps, String prefix) {
     ps.setRedirect(new PrefixStream(ps.getOriginal(), prefix));
   }

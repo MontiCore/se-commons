@@ -34,6 +34,9 @@ public class IsolatedWorkerQueueTest {
 
   private static final String GRADLE = "gradle";
 
+  /** Part of the hint logged when isolated classloaders can not be shared between projects */
+  private static final String NOT_SHAREABLE_HINT = "isolated environments cannot be shared";
+
   @Test
   @ResourceLock(GRADLE)
   public void testNoIsolation() throws Exception {
@@ -243,10 +246,91 @@ public class IsolatedWorkerQueueTest {
       assertTrue(first >= 0, out);
       String json = out.substring(first + "Stats[[".length(), out.indexOf("]]Stats", first));
       assertEquals(2, StringUtils.countMatches(json, "\"START\""), json);
+      // The additional costs are hinted at exactly once per build (even if the configuration cache is reused)
+      assertEquals(1, StringUtils.countMatches(out, NOT_SHAREABLE_HINT), out);
       // No warnings about multiple setups
       assertFalse(out.contains("setup multiple times"), out);
       assertFalse(out.contains("Possibly overriding"), out);
     }
+  }
+
+  /**
+   * The plugin is only loaded once (by the root project) and used by multiple subprojects,
+   * i.e., the isolated classloader is shared and no hint is logged.
+   */
+  @Test
+  @ResourceLock(GRADLE)
+  public void testMultiProjectRootClassloader(@TempDir File projectDir) throws Exception {
+    write(new File(projectDir, "settings.gradle"), "include 'sub1', 'sub2'\n");
+    write(new File(projectDir, "build.gradle"),
+            "buildscript { dependencies { classpath files(%s) } }\n".formatted(getPluginUnderTestClasspath()));
+    for (String sub : List.of("sub1", "sub2")) {
+      File subDir = new File(projectDir, sub);
+      checkState(subDir.mkdirs());
+      write(new File(subDir, "build.gradle"),
+              """
+              import se.rwth.example.ExampleTask
+              import se.rwth.example.ExampleTask.WorkerKind
+              apply plugin: 'se.rwth.example'
+              tasks.register('A', ExampleTask.class, t -> {t.taskNames.add('%1$s_1'); t.workerKind = WorkerKind.SHARED; %2$s} )
+              """.formatted(sub, sub.equals("sub2") ? "t.dependsOn(':sub1:A')" : ""));
+    }
+
+    BuildResult result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withArguments("A", "--stacktrace").build();
+    String out = result.getOutput();
+    System.out.println(out);
+    assertEquals(TaskOutcome.SUCCESS, checkNotNull(result.task(":sub1:A")).getOutcome());
+    assertEquals(TaskOutcome.SUCCESS, checkNotNull(result.task(":sub2:A")).getOutcome());
+    String json = out.substring(out.lastIndexOf("Stats[[") + "Stats[[".length(), out.lastIndexOf("]]Stats"));
+    assertEquals(1, StringUtils.countMatches(json, "\"CREATE\""), json);
+    assertEquals(1, StringUtils.countMatches(json, "\"REUSE\""), json);
+    assertFalse(out.contains(NOT_SHAREABLE_HINT), out);
+  }
+
+  /**
+   * The work is submitted by a build script, i.e., the context classloader is the one of the script,
+   * which does not contain the work action (of the plugin).
+   */
+  @Test
+  @ResourceLock(GRADLE)
+  public void testSubmitFromBuildScript(@TempDir File projectDir) throws Exception {
+    write(new File(projectDir, "settings.gradle"), "");
+    write(new File(projectDir, "build.gradle"),
+            """
+            import se.rwth.example.ExampleTask
+            import se.rwth.example.ExampleTask.WorkerKind
+            import se.rwth.example.TestAction
+            buildscript { dependencies { classpath files(%s) } }
+            apply plugin: 'se.rwth.example'
+            tasks.register('A', ExampleTask.class) { t ->
+              t.taskNames.add('A1')
+              t.workerKind = WorkerKind.SHARED
+              doLast {
+                // Wait for A1, such that its isolated classloader can be re-used
+                t.workerExecutor.await()
+                def queue = t.doGetSharedQueueService().newWorkQueue(t.workerExecutor, t.serviceRegistry, t.objects.fileCollection())
+                queue.submit(TestAction.class) { p ->
+                  p.waitSeconds = 0
+                  p.name = 'script'
+                  p.prefix = '[script]'
+                  p.statsUniqueName = 'script'
+                  p.withTestService = false
+                }
+              }
+            }
+            """.formatted(getPluginUnderTestClasspath()));
+
+    BuildResult result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withArguments("A", "--stacktrace").build();
+    String out = result.getOutput();
+    System.out.println(out);
+    assertEquals(TaskOutcome.SUCCESS, checkNotNull(result.task(":A")).getOutcome());
+    // The isolated classloader is shared between the plugin's and the script's work
+    assertTrue(out.contains("[script]pre: A1 -+-+> script"), out);
+    assertFalse(out.contains(NOT_SHAREABLE_HINT), out);
   }
 
   @Test
