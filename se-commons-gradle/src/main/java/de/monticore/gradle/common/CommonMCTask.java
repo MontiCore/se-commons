@@ -4,7 +4,6 @@ package de.monticore.gradle.common;
 import de.monticore.gradle.AMontiCoreConfiguration;
 import de.monticore.gradle.internal.DebugClassLoader;
 import de.monticore.gradle.internal.ProgressLoggerService;
-import de.se_rwth.commons.logging.Log;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.*;
 import org.gradle.api.provider.ListProperty;
@@ -191,8 +190,6 @@ public abstract class CommonMCTask extends DefaultTask {
     super();
     this.type = type;
     this.symbolPathConfigurationName = symbolPathConfigurationName;
-    Log.ensureInitialization(); // The IncGenCheck requires Log to be present
-    // And we are unable to provide a specific Gradle-Logger due to the Log-singleton
 
     // Report directory is required for incremental check
     this.getReportDir().convention(

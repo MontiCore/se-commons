@@ -1,7 +1,8 @@
 /* (c) https://github.com/MontiCore/monticore */
 package de.monticore.gradle.common;
 
-import de.se_rwth.commons.logging.Log;
+import org.gradle.api.logging.Logger;
+import org.gradle.api.logging.Logging;
 import org.gradle.work.ChangeType;
 import org.gradle.work.FileChange;
 
@@ -18,7 +19,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Parsed content of an IncGenGradleCheck.txt report (written by MontiCore's IncGenGradleReporter).
+ * The data of an incremental generation report (IncGenGradleCheck.txt) of a previous run.
  * <p>
  * Lines of the report have the following form:
  * <ul>
@@ -27,6 +28,7 @@ import java.util.stream.Stream;
  *   <li>{@code gen:<path>} - a hand-written file which did not exist</li>
  *   <li>{@code out:<path>} - a generated file</li>
  * </ul>
+ * Logs via the Gradle logging (the se-commons Log might terminate the Gradle daemon on errors).
  */
 public class IncGenData {
 
@@ -36,6 +38,8 @@ public class IncGenData {
    */
   protected static final Pattern CHECKSUM_SUFFIX =
       Pattern.compile(" ([0-9a-fA-F]{32}|not found|error during generation)$");
+
+  protected static final Logger logger = Logging.getLogger(IncGenData.class);
 
   protected Set<File> generatedFiles = new TreeSet<>();
   protected Set<File> readFiles = new TreeSet<>();
@@ -75,12 +79,12 @@ public class IncGenData {
           checkAndAddToSet("mc4:", readFiles, line);
         });
       } catch (Exception e) {
-        Log.error("0xDF60E: Error parsing report from previous run. Incremental check not working. \n" +
-            e.getMessage());
+        logger.warn("0xDF60E: Error parsing report {} from previous run. Incremental check not working: {}",
+            file.getAbsolutePath(), e.getMessage());
         reportExists = false;
       }
     } else {
-      Log.info("Report " + file.getAbsolutePath() + " from previous run not found. No incremental build.", this.getClass().getName());
+      logger.info("Report {} from previous run not found. No incremental build.", file.getAbsolutePath());
       reportExists = false;
     }
   }
@@ -99,11 +103,11 @@ public class IncGenData {
     String path = lineWithoutPrefix;
     if (matcher.find()) {
       if (!prefix.equals("input:") && !prefix.equals("mc4:")) {
-        Log.debug("Unexpected checksum suffix for line: " + line, this.getClass().getName());
+        logger.debug("Unexpected checksum suffix for line: {}", line);
       }
       path = lineWithoutPrefix.substring(0, matcher.start());
     } else if (prefix.equals("input:") || prefix.equals("mc4:")) {
-      Log.debug("Missing checksum suffix for line: " + line, this.getClass().getName());
+      logger.debug("Missing checksum suffix for line: {}", line);
     }
     try {
       store.add(Paths.get(this.basePath.getAbsolutePath(), path).toFile().getCanonicalFile());
@@ -115,7 +119,7 @@ public class IncGenData {
 
   public void deleteGeneratedFiles() {
     generatedFiles.forEach(toDelete -> {
-      Log.debug("\t Delete " + toDelete.getPath(), this.getClass().getName());
+      logger.debug("\t Delete {}", toDelete.getPath());
       toDelete.delete();
     });
   }
@@ -148,9 +152,8 @@ public class IncGenData {
           .filter(this::isRelevantChange)
           .findAny();
       if (change.isPresent()) {
-        Log.info("Not UP-TO-DATE! Changed: " + change.get().getChangeType()
-                + " on " + change.get().getFile().getAbsolutePath(),
-            this.getClass().getName());;
+        logger.info("Not UP-TO-DATE! Changed: {} on {}", change.get().getChangeType(),
+            change.get().getFile().getAbsolutePath());
       }
       return change.isEmpty();
     }
