@@ -100,9 +100,11 @@ public abstract class CachedQueueService
         serviceRegistry.get(BuildEventListenerRegistryInternal.class).onOperationCompletion(this.providerSelf);
         this.listenerRegistered = true;
       } catch (RuntimeException e) {
-        // Not being notified about the end of the build is not critical:
-        // The classloaders are still freed after the closeThreshold or when this service is closed
-        logger.debug("Unable to register the CachedQueueService as a build operation listener", e);
+        // The build can continue without this listener:
+        // The classloaders are still freed after the closeThreshold or when this service is closed,
+        // but we are unable to re-install the prefix proxies once Gradle replaces System.out/err (see #finished)
+        logger.warn("Unable to register the CachedQueueService as a build operation listener. "
+            + "Log prefixes might be missing and isolated classloaders might be freed later.", e);
       }
     }
   }
@@ -645,6 +647,8 @@ public abstract class CachedQueueService
     final Thread currentThread = Thread.currentThread();
     ClassLoader originalClassLoader = currentThread.getContextClassLoader();
     UUID uuid = null;
+    // The finally block is also reached if getLoader fails, i.e., before the prefix was set
+    boolean prefixActive = false;
     try (IIsolationData isolationData = getLoader(parent, predicate, supplier, uniqueId)) {
       uuid = isolationData.getUUID();
       currentThread.setContextClassLoader(isolationData.getClassLoader());
@@ -656,6 +660,7 @@ public abstract class CachedQueueService
         // in which case we re-install a new proxy (see #finished)
         PrintStreamThreadProxy.setThreadPrefix(prefix);
         this.activePrefixedActions.incrementAndGet();
+        prefixActive = true;
         ensureStreamProxiesInstalled();
       }
       stats.track(CachedIsolationStats.EventKind.START, uuid, maximumLoadersFromConfig, this.internalRunners, uniqueId);
@@ -681,7 +686,7 @@ public abstract class CachedQueueService
         // Continue with the modified AccessControlContext
       }, new AccessControlContext(NO_DOMAINS_ACCESS_CONTROL_CONTEXT, combiner));
     } finally {
-      if (prefix != null) {
+      if (prefixActive) {
         // Reset this threads prefix
         PrintStreamThreadProxy.resetThreadPrefix();
         this.activePrefixedActions.decrementAndGet();

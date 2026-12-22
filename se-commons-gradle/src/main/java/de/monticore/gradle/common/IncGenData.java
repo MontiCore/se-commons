@@ -39,7 +39,7 @@ public class IncGenData {
   protected static final Pattern CHECKSUM_SUFFIX =
       Pattern.compile(" ([0-9a-fA-F]{32}|not found|error during generation)$");
 
-  protected final Logger logger = Logging.getLogger(IncGenData.class);
+  protected static final Logger logger = Logging.getLogger(IncGenData.class);
 
   protected Set<File> generatedFiles = new TreeSet<>();
   protected Set<File> readFiles = new TreeSet<>();
@@ -103,11 +103,11 @@ public class IncGenData {
     String path = lineWithoutPrefix;
     if (matcher.find()) {
       if (!prefix.equals("input:") && !prefix.equals("mc4:")) {
-        logger.debug("Unexpected checksum suffix for line: " + line, this.getClass().getName());
+        logger.debug("Unexpected checksum suffix for line: {}", line);
       }
       path = lineWithoutPrefix.substring(0, matcher.start());
     } else if (prefix.equals("input:") || prefix.equals("mc4:")) {
-      logger.debug("Missing checksum suffix for line: " + line, this.getClass().getName());
+      logger.debug("Missing checksum suffix for line: {}", line);
     }
     try {
       store.add(Paths.get(this.basePath.getAbsolutePath(), path).toFile().getCanonicalFile());
