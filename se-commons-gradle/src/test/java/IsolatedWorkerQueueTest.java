@@ -15,6 +15,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
@@ -287,6 +288,55 @@ public class IsolatedWorkerQueueTest {
     assertEquals(1, StringUtils.countMatches(json, "\"CREATE\""), json);
     assertEquals(1, StringUtils.countMatches(json, "\"REUSE\""), json);
     assertFalse(out.contains(NOT_SHAREABLE_HINT), out);
+  }
+
+  /**
+   * The plugin is loaded by two separate classloaders with equal classpaths (as their parent
+   * projects differ), i.e., the isolated classloader is shared and no hint is logged
+   * (unless the comparison of the classpaths is disabled).
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @ResourceLock(GRADLE)
+  public void testMultiProjectSeparateClassloadersEqualClasspath(boolean compareClasspath, @TempDir File projectDir) throws Exception {
+    write(new File(projectDir, "settings.gradle"), "include 'g1:sub', 'g2:sub'\n");
+    write(new File(projectDir, "build.gradle"), "");
+    for (String group : List.of("g1", "g2")) {
+      File groupDir = new File(projectDir, group);
+      File subDir = new File(groupDir, "sub");
+      checkState(subDir.mkdirs());
+      // A distinct classpath of the parent project forces separate plugin classloaders
+      checkState(new File(groupDir, "extra-cp").mkdirs());
+      write(new File(groupDir, "build.gradle"),
+              "buildscript { dependencies { classpath files('extra-cp') } }\n");
+      write(new File(subDir, "build.gradle"),
+              """
+              import se.rwth.example.ExampleTask
+              import se.rwth.example.ExampleTask.WorkerKind
+              buildscript { dependencies { classpath files(%2$s) } }
+              apply plugin: 'se.rwth.example'
+              tasks.register('A', ExampleTask.class, t -> {t.taskNames.add('%1$s_1'); t.workerKind = WorkerKind.SHARED; %3$s} )
+              """.formatted(group, getPluginUnderTestClasspath(),
+              group.equals("g2") ? "t.dependsOn(':g1:sub:A')" : ""));
+    }
+
+    List<String> arguments = new ArrayList<>(List.of("A", "--stacktrace"));
+    if (!compareClasspath) { // enabled by default
+      arguments.add("-Dde.se_rwth.workqueue.compare.classpath=false");
+    }
+    BuildResult result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withArguments(arguments).build();
+    String out = result.getOutput();
+    System.out.println(out);
+    // Ensure that the test setup actually results in two plugin classloaders
+    assertEquals(2, Arrays.stream(out.split("\\R"))
+            .filter(l -> l.startsWith("TestPlugin-CL ")).distinct().count(), out);
+    String json = out.substring(out.lastIndexOf("Stats[[") + "Stats[[".length(), out.lastIndexOf("]]Stats"));
+    assertEquals(compareClasspath ? 1 : 2, StringUtils.countMatches(json, "\"CREATE\""), json);
+    assertEquals(compareClasspath ? 1 : 0, StringUtils.countMatches(json, "\"REUSE\""), json);
+    assertEquals(compareClasspath, out.contains("[g2_1]pre: g1_1 -+-+> g2_1"), out);
+    assertEquals(compareClasspath ? 0 : 1, StringUtils.countMatches(out, NOT_SHAREABLE_HINT), out);
   }
 
   /**

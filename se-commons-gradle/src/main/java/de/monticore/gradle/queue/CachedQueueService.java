@@ -219,14 +219,15 @@ public abstract class CachedQueueService
    * a new instance may be created.
    *
    * @param parent the classloader to base the isolated classloader on (i.e., its classpath is used).
-   *               Isolated classloaders are only re-used for the same parent.
+   *               Isolated classloaders are only re-used for interchangeable parents
+   *               (see {@link #isSameParent}).
    */
   protected synchronized IIsolationData getLoader(ClassLoader parent,
                                                   Predicate<FileCollection> predicate,
                                                   Supplier<FileCollection> supplier,
                                                   String uniqueId) {
     Optional<IIsolationData> d = this.internalRunners.stream().filter(x -> !x.isRunning())
-            .filter(x -> x.getParentClassLoader() == parent)
+            .filter(x -> isSameParent(x.getParentClassLoader(), parent))
             .filter(x -> predicate.test(x.getExtraData())).findAny();
     if (d.isPresent()) {
       logger.debug("Reusing existing runner " + d.get().getUUID());
@@ -256,6 +257,35 @@ public abstract class CachedQueueService
   }
 
   /**
+   * System property to disable the comparison of the parents' classpaths ("true" by default).
+   * If set to "false", isolated classloaders are only re-used for the identical parent classloader.
+   */
+  public static final String COMPARE_CLASSPATH_PROPERTY = "de.se_rwth.workqueue.compare.classpath";
+
+  protected final boolean compareParentClasspath =
+      !"false".equalsIgnoreCase(System.getProperty(COMPARE_CLASSPATH_PROPERTY, "true"));
+
+  /**
+   * Whether isolated classloaders based on the given parents are interchangeable:
+   * An {@link IsolatedURLClassLoader} loads its classes from the URLs of its parent (in this order),
+   * so different parents with equal URLs result in the same isolated classes.
+   * The comparison of the URLs can be disabled via {@link #COMPARE_CLASSPATH_PROPERTY}.
+   */
+  protected boolean isSameParent(@Nullable ClassLoader a, @Nullable ClassLoader b) {
+    if (a == b) {
+      return true;
+    }
+    if (!compareParentClasspath
+        || !(a instanceof URLClassLoader urlsA) || !(b instanceof URLClassLoader urlsB)) {
+      return false;
+    }
+    // Compare the string representation, as URL#equals might perform a (blocking) host lookup
+    return Arrays.equals(
+        Arrays.stream(urlsA.getURLs()).map(URL::toExternalForm).toArray(),
+        Arrays.stream(urlsB.getURLs()).map(URL::toExternalForm).toArray());
+  }
+
+  /**
    * Whether the hint of {@link #warnIfNotShareable} was already logged.
    * As this service is shared between all plugin classloaders, it is logged at most once per build.
    */
@@ -263,11 +293,11 @@ public abstract class CachedQueueService
 
   /**
    * Hints at the additional costs, in case an isolated classloader with the same classpath exists,
-   * but is based on a different parent (i.e., the plugin is loaded by multiple classloaders).
+   * but is based on a parent which is not interchangeable (i.e., the plugin is loaded by multiple classloaders).
    */
   protected synchronized void warnIfNotShareable(ClassLoader parent, Predicate<FileCollection> predicate) {
     if (notShareableWarningLogged || this.internalRunners.stream()
-            .filter(x -> x.getParentClassLoader() != parent)
+            .filter(x -> !isSameParent(x.getParentClassLoader(), parent))
             .noneMatch(x -> predicate.test(x.getExtraData()))) {
       return;
     }
