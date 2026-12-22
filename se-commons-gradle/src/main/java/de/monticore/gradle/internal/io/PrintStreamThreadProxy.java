@@ -5,7 +5,9 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.util.IdentityHashMap;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * A PrintStream which can be set as the System.err/System.out PrintStream.
@@ -19,19 +21,36 @@ import java.util.Locale;
 public class PrintStreamThreadProxy extends PrintStream {
 
   /**
+   * A prefix and its (cached) {@link PrefixStream}s, as creating a stream for every print is expensive.
+   * Both are stored together, such that {@link #resetThreadPrefix()} also removes the streams of
+   * already replaced proxies. Otherwise, long-living (Gradle worker) threads would leak our classloader.
+   */
+  protected static class ThreadPrefix {
+    protected final String prefix;
+
+    /**
+     * One stream per original stream (System.out, System.err, and their replacements by Gradle)
+     */
+    protected final Map<PrintStream, PrefixStream> streams = new IdentityHashMap<>();
+
+    protected ThreadPrefix(String prefix) {
+      this.prefix = prefix;
+    }
+
+    protected PrefixStream getStream(PrintStream original) {
+      return streams.computeIfAbsent(original, o -> new PrefixStream(o, prefix));
+    }
+  }
+
+  /**
    * The per-thread prefix, shared between all proxy instances
    */
-  protected static final ThreadLocal<String> THREAD_PREFIX = new ThreadLocal<>();
+  protected static final ThreadLocal<ThreadPrefix> THREAD_PREFIX = new ThreadLocal<>();
 
   /**
    * The per-thread PrintStream (explicitly set via {@link #setRedirect(PrintStream)})
    */
   protected final ThreadLocal<PrintStream> redirectTarget = new ThreadLocal<>();
-
-  /**
-   * The per-thread {@link PrefixStream} for the {@link #THREAD_PREFIX} (cached)
-   */
-  protected final ThreadLocal<PrefixStream> prefixStream = new ThreadLocal<>();
 
   protected final PrintStream original;
 
@@ -49,7 +68,7 @@ public class PrintStreamThreadProxy extends PrintStream {
     if (prefix == null) {
       THREAD_PREFIX.remove();
     } else {
-      THREAD_PREFIX.set(prefix);
+      THREAD_PREFIX.set(new ThreadPrefix(prefix));
     }
   }
 
@@ -69,16 +88,8 @@ public class PrintStreamThreadProxy extends PrintStream {
     if (redirect != null) {
       return redirect;
     }
-    String prefix = THREAD_PREFIX.get();
-    if (prefix == null) {
-      return this.original;
-    }
-    PrefixStream stream = this.prefixStream.get();
-    if (stream == null || !prefix.equals(stream.getPrefix())) {
-      stream = new PrefixStream(this.original, prefix);
-      this.prefixStream.set(stream);
-    }
-    return stream;
+    ThreadPrefix prefix = THREAD_PREFIX.get();
+    return prefix == null ? this.original : prefix.getStream(this.original);
   }
 
   public PrintStream getOriginal() {
@@ -90,7 +101,6 @@ public class PrintStreamThreadProxy extends PrintStream {
    */
   public void reset() {
     this.redirectTarget.remove();
-    this.prefixStream.remove();
   }
 
   @Override
