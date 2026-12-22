@@ -471,6 +471,15 @@ public abstract class CommonMCTask extends DefaultTask {
     ).file("IncGenGradleCheck.txt").getAsFile();
   }
 
+  /**
+   * @param inputFile File, which is used as tool-input
+   * @return Parsed 'IncGenGradleCheck' report from previous run
+   */
+  protected IncGenData loadIncGenData(File inputFile) {
+    return new IncGenData(getIncGenFile(inputFile),
+        getProjectLayout().getProjectDirectory().getAsFile().getAbsoluteFile());
+  }
+
   protected static void setIfPathExists(Consumer<File> add, Path path) {
     File f = path.toFile();
     if (f.exists()) {
